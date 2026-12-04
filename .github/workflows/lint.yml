@@ -109,12 +109,12 @@ jobs:
     steps:
       - if: ${{ env.HAS_GITHUB_APP == 'true' }}
         id: app-token
-        uses: actions/create-github-app-token@v3.4.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ secrets.client-id }}
           private-key: ${{ secrets.private-key }}
           permission-contents: write
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           token: ${{ steps.app-token.outputs.token || github.token }}
 
@@ -126,11 +126,11 @@ jobs:
           echo "requirements_dev=$(echo ${{ hashFiles('requirements_dev.txt') }})" >> "$GITHUB_OUTPUT"
 
       - if: ${{ !steps.requirements.outputs.package && !steps.requirements.outputs.application }}
-        uses: actions/setup-python@v7.1.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.x'
       - if: ${{ steps.requirements.outputs.package || steps.requirements.outputs.application }}
-        uses: actions/setup-python@v7.1.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version-file: ${{ steps.requirements.outputs.package && 'pyproject.toml' || '.python-version' }}
           cache: pip
@@ -192,7 +192,7 @@ jobs:
     outputs:
       subprojects: ${{ steps.subprojects.outputs.subprojects }}
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: subprojects
         shell: bash
         run: |
@@ -220,8 +220,8 @@ jobs:
       run:
         working-directory: ${{ matrix.directory }}
     steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-python@v7.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           # An application can use the repository's .python-version.
           python-version-file: ${{ matrix.package && format('{0}/pyproject.toml', matrix.directory) || hashFiles(format('{0}/.python-version', matrix.directory)) && format('{0}/.python-version', matrix.directory) || '.python-version' }}
