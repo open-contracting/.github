@@ -145,10 +145,16 @@ jobs:
         continue-on-error: true
         with:
           extra_args: pip-compile --files ${{ steps.changed-files.outputs.all_changed_files }}
-      - if: ${{ steps.requirements.outputs.application && env.SKIP_PIP_COMPILE != 'true' }}
-        uses: stefanzweifel/git-auto-commit-action@d0b01107b5db882071f96de5dd4b54961ea93f4c # v7.2.1
-        with:
-          commit_message: '[github-actions] pre-commit autoupdate'
+      - if: ${{ steps.requirements.outputs.application && env.SKIP_PIP_COMPILE != 'true' && github.event_name == 'push' }}
+        shell: bash
+        run: |
+          git add -- '*requirements*.txt'
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "[github-actions] pre-commit autoupdate"
+            git push
+          fi
 
       # Pre-lint commands.
       - if: ${{ inputs.before-lint }}
