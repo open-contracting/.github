@@ -7,20 +7,17 @@
 # - `actions: write` to avoid "GraphQL: Pull request refusing to allow a GitHub App to create or update workflow
 #    without `workflows` permission (enablePullRequestAutoMerge)"
 #
-# Callers use the pull_request_target trigger, which is dangerous. Do not add unrelated logic to the caller workflow.
-# https://securitylab.github.com/research/github-actions-preventing-pwn-requests/
-# https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#pull_request_target
-#
 # Example:
 #
 # name: Auto-merge
-# on: pull_request_target
+# on: pull_request
 # jobs:
 #   automerge:
 #     uses: open-contracting/.github/.github/workflows/automerge.yml@main
 #     permissions:
-#       pull-requests: write
+#       actions: write
 #       contents: write
+#       pull-requests: write
 name: Auto-merge
 on: workflow_call
 jobs:
