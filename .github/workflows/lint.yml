@@ -13,7 +13,7 @@
 # - application, then the pip-compile pre-commit hook is run, and any changed files are auto-committed.
 #   A push whose commit messages contain "[skip pip-compile]", or that contains a commit by Dependabot, is unchanged.
 #
-# In all cases, the standard-maintenance-scripts language linters are run.
+# In all cases, the standard-maintenance-scripts language linters are run, and zizmor audits any GitHub Actions workflows.
 #
 # The same logic identifies any top-level directories as packages or applications. For each, the requirements linter
 # and check-manifest command are run.
@@ -165,10 +165,30 @@ jobs:
       # Run standard-maintenance-scripts language linters.
       - if: ${{ !inputs.skip-linter-language || !inputs.skip-linter-requirements }}
         shell: bash
-        run: curl -sSf --retry 3 $BASEDIR/tests/install.sh | bash -
+        run: |
+          pip install ruff 'jscc>=0.5.0' json-merge-patch jsonref jsonschema ocdsextensionregistry ocdskit packaging pytest \
+            requests rfc3339-validator rfc3986-validator setuptools
+          for name in test_csv test_json test_readme test_requirements; do
+            curl -sSf --retry 3 -o "/tmp/$name.py" "$BASEDIR/tests/$name.py"
+          done
       - if: ${{ !inputs.skip-linter-language }}
+        name: Check file permissions
         shell: bash
-        run: curl -sSf --retry 3 $BASEDIR/tests/script.sh | bash -
+        # Ignore version control, untracked files and executable scripts.
+        run: |
+          if find . -type f \! -perm 644 \! -path '*/.git/*' \! -path '*/.ruff_cache/*' \! -path '*/.tox/*' \
+              \! -path '*/__pycache__/*' \! -path '*/cache/*' \! -path '*/node_modules/*' \! -path '*/venv/*' \
+              \! -path '*/script/*' \! -name '*.sh' \! -name '*-cli' \! -name 'manage.py' \! -name 'run.py' \
+              -o -type d \! -perm 755 \! -path '*/deploy/cache/*' | grep .; then
+            exit 1
+          fi
+      - if: ${{ !inputs.skip-linter-language }}
+        name: Ruff
+        shell: bash
+        run: curl -sSf --retry 3 "$BASEDIR/tests/script.sh" | bash -
+      - if: ${{ !inputs.skip-linter-language }}
+        name: Test CSV, JSON and README files
+        run: pytest -rs /tmp/test_csv.py /tmp/test_json.py /tmp/test_readme.py
 
       # Run standard-maintenance-scripts requirements linter.
       - if: ${{ !inputs.skip-linter-requirements && steps.requirements.outputs.package }}
@@ -191,6 +211,39 @@ jobs:
         run: pip install --upgrade check-manifest
       - if: ${{ steps.requirements.outputs.package }}
         run: check-manifest
+
+      # Audit GitHub Actions workflows.
+      - if: ${{ hashFiles('.github/workflows/*.yml', '.github/workflows/*.yaml') }}
+        name: zizmor
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > "$RUNNER_TEMP/zizmor.yml" <<'EOF'
+          rules:
+            unpinned-uses:
+              config:
+                policies:
+                  # Reusable workflows that track main.
+                  open-contracting/.github/*: any
+                  # Actions whose refs name a toolchain or tool, not a version.
+                  dtolnay/rust-toolchain: any
+                  taiki-e/install-action: any
+                  "*": hash-pin
+            # Test services use :latest, to avoid maintenance.
+            unpinned-images:
+              disable: true
+            # Dependabot alerts cover vulnerable actions.
+            known-vulnerable-actions:
+              disable: true
+            # These workflow_run workflows build or deploy the default branch, not the triggering run's code.
+            dangerous-triggers:
+              ignore:
+                - docker.yml
+                - deploy.yml
+          EOF
+          pip install zizmor
+          zizmor --min-severity low --config "$RUNNER_TEMP/zizmor.yml" .
     services:
       httpbin:
         image: mccutchen/go-httpbin:latest
@@ -242,7 +295,10 @@ jobs:
           cache: pip
           cache-dependency-path: ${{ matrix.directory }}/${{ matrix.package && 'pyproject.toml' || 'requirements*.txt' }}
       - shell: bash
-        run: curl -sSf --retry 3 $BASEDIR/tests/install.sh | bash -
+        run: |
+          pip install ruff 'jscc>=0.5.0' json-merge-patch jsonref jsonschema ocdsextensionregistry ocdskit packaging pytest \
+            requests rfc3339-validator rfc3986-validator setuptools
+          curl -sSf --retry 3 -o /tmp/test_requirements.py "$BASEDIR/tests/test_requirements.py"
       - if: ${{ matrix.package }}
         run: pip install .[test]
       - if: ${{ matrix.application && matrix.requirements_dev }}
