@@ -158,7 +158,9 @@ jobs:
 
       # Pre-lint commands.
       - if: ${{ inputs.before-lint }}
-        run: ${{ inputs.before-lint }}
+        env:
+          BEFORE_LINT: ${{ inputs.before-lint }}
+        run: eval "$BEFORE_LINT"
 
       # Run standard-maintenance-scripts language linters.
       - if: ${{ !inputs.skip-linter-language || !inputs.skip-linter-requirements }}
@@ -170,7 +172,9 @@ jobs:
 
       # Run standard-maintenance-scripts requirements linter.
       - if: ${{ !inputs.skip-linter-requirements && steps.requirements.outputs.package }}
-        run: pip install .[${{ inputs.standard-maintenance-scripts-extras && format('{0},', inputs.standard-maintenance-scripts-extras) || '' }}test]
+        env:
+          EXTRAS: ${{ inputs.standard-maintenance-scripts-extras }}
+        run: pip install ".[${EXTRAS:+$EXTRAS,}test]"
       - if: ${{ !inputs.skip-linter-requirements && steps.requirements.outputs.application && steps.requirements.outputs.requirements_dev }}
         run: pip install -r requirements_dev.txt
       - if: ${{ !inputs.skip-linter-requirements && steps.requirements.outputs.application && !steps.requirements.outputs.requirements_dev }}

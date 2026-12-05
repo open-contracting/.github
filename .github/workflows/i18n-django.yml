@@ -36,8 +36,10 @@ jobs:
       - if: ${{ inputs.djangojs }}
         run: python manage.py makemessages -a -d djangojs -i node_modules -i static
       - name: Count incomplete translations
+        env:
+          SOURCE: ${{ inputs.source }}
         shell: bash
         run: |
-          output=$(find . -name LC_MESSAGES -not -path "*/${{ inputs.source }}/*" -exec pocount --incomplete --short "{}" +)
+          output=$(find . -name LC_MESSAGES -not -path "*/$SOURCE/*" -exec pocount --incomplete --short "{}" +)
           echo $output
           [ "$output" = "" ]

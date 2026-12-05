@@ -22,9 +22,11 @@ jobs:
       - run: git config --global url."https://github.com/".insteadOf "git@github.com:"
       - name: Detect the JavaScript project's directory, package manager, and lockfile
         id: setup
+        env:
+          LOCKFILE_PATH: ${{ inputs.lockfile_path }}
         shell: bash
         run: |
-          lockfile="${{ inputs.lockfile_path }}"
+          lockfile="$LOCKFILE_PATH"
           directory=.
 
           if [ -z "$lockfile" ]; then
@@ -52,7 +54,14 @@ jobs:
           fi
 
       - if: ${{ steps.setup.outputs.package_manager == 'npm' && steps.setup.outputs.lockfile != '' }}
-        run: npx lockfile-lint --path ${{ steps.setup.outputs.lockfile }} --type ${{ steps.setup.outputs.package_manager }} ${{ inputs.lockfile_lint_args }}
+        env:
+          LOCKFILE: ${{ steps.setup.outputs.lockfile }}
+          PACKAGE_MANAGER: ${{ steps.setup.outputs.package_manager }}
+          LOCKFILE_LINT_ARGS: ${{ inputs.lockfile_lint_args }}
+        # Parse the input like the shell, to handle quoted arguments.
+        run: |
+          eval "set -- $LOCKFILE_LINT_ARGS"
+          npx lockfile-lint --path "$LOCKFILE" --type "$PACKAGE_MANAGER" "$@"
 
       - if: ${{ steps.setup.outputs.knip == 'true' && steps.setup.outputs.package_manager == 'pnpm' }}
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1

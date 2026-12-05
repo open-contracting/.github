@@ -15,7 +15,9 @@ jobs:
         run: |
           sudo apt update
           sudo apt install devscripts shellcheck shfmt
-      - shell: bash
-        run: checkbashisms $(shfmt -f . | grep -v ${{ inputs.ignore }})
+      - env:
+          IGNORE: ${{ inputs.ignore }}
+        shell: bash
+        run: checkbashisms $(shfmt -f . | grep -v "$IGNORE")
       - run: shellcheck $(shfmt -f .)
       - run: shfmt -d -i 4 -sr $(shfmt -f .)

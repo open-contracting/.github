@@ -51,7 +51,12 @@ jobs:
         run: |
           make linkcheck
           find . \( -name output.json -o -name output.txt \) -exec rm -r "{}" \;
-      - run: pytest -W error ${{ inputs.pytest-options }}
+      - env:
+          PYTEST_OPTIONS: ${{ inputs.pytest-options }}
+        # Parse the input like the shell, to handle quoted arguments.
+        run: |
+          eval "set -- $PYTEST_OPTIONS"
+          pytest -W error "$@"
       # Deploy the built documentation to the staging directory.
       - if: ${{ github.event_name == 'push' && github.actor != 'dependabot[bot]' }}
         uses: shimataro/ssh-key-action@87a8f067114a8ce263df83e9ed5c849953548bc3 # v2.8.1

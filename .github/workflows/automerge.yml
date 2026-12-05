@@ -20,6 +20,8 @@
 #       pull-requests: write
 name: Auto-merge
 on: workflow_call
+env:
+  PR_URL: ${{ github.event.pull_request.html_url }}
 jobs:
   dependabot:
     if: ${{ github.event.pull_request.user.login == 'dependabot[bot]' }}
@@ -41,18 +43,18 @@ jobs:
       - if: ${{ steps.dependabot-metadata.outputs.update-type != 'version-update:semver-major' || steps.dependabot-metadata.outputs.package-ecosystem == 'github_actions' || steps.calver.outputs.calver == 'true' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh pr review --approve ${{ github.event.pull_request.html_url }}
+        run: gh pr review --approve "$PR_URL"
       - if: ${{ steps.dependabot-metadata.outputs.update-type != 'version-update:semver-major' || steps.dependabot-metadata.outputs.package-ecosystem == 'github_actions' || steps.calver.outputs.calver == 'true' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh pr merge --auto --squash ${{ github.event.pull_request.html_url }}
+        run: gh pr merge --auto --squash "$PR_URL"
   precommit:
     if: ${{ github.event.pull_request.user.login == 'pre-commit-ci[bot]' }}
     runs-on: ubuntu-latest
     steps:
       - env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh pr review --approve ${{ github.event.pull_request.html_url }}
+        run: gh pr review --approve "$PR_URL"
       - env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh pr merge --auto --squash ${{ github.event.pull_request.html_url }}
+        run: gh pr merge --auto --squash "$PR_URL"
