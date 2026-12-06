@@ -11,7 +11,9 @@
 #
 # - package, then the check-manifest command is run.
 # - application, then the pip-compile pre-commit hook is run, and any changed files are auto-committed.
-#   A push whose commit messages contain "[skip pip-compile]", or that contains a commit by Dependabot, is unchanged.
+#   On pull_request, the changes are pushed to the PR's branch, if the caller passes the GitHub App's secrets and
+#   the PR isn't from a fork or Dependabot.
+#   A push or PR whose commit messages contain "[skip pip-compile]", or that contains a commit by Dependabot, is unchanged.
 #
 # In all cases, the standard-maintenance-scripts language linters are run, and zizmor audits any GitHub Actions workflows.
 #
@@ -21,7 +23,10 @@
 # For Python *applications*, set `contents: write`:
 #
 # name: Lint
-# on: [push, pull_request]
+# on:
+#   push:
+#     branches: [main]
+#   pull_request: {}
 # jobs:
 #   lint:
 #     uses: open-contracting/.github/.github/workflows/lint.yml@main
@@ -34,7 +39,10 @@
 # Otherwise, set `contents: read`:
 #
 # name: Lint
-# on: [push, pull_request]
+# on:
+#   push:
+#     branches: [main]
+#   pull_request: {}
 # jobs:
 #   lint:
 #     uses: open-contracting/.github/.github/workflows/lint.yml@main
@@ -100,11 +108,13 @@ env:
   # A release newer than uv's exclude-newer cooldown window can only be manually pinned. Don't overwrite it.
   # Dependabot's security updates ignore the cooldown, and its version updates can use a different cooldown.
   SKIP_PIP_COMPILE: ${{ contains(join(github.event.commits.*.message), '[skip pip-compile]') || contains(github.event.commits.*.author.username, 'dependabot[bot]') }}
+  # The branch to which to push pip-compile changes: the pushed branch, or a same-repository PR's branch.
+  # A push with GITHUB_TOKEN starts no workflow, so a PR's branch requires the GitHub App, to run checks on the commit.
+  PUSH_REF: ${{ github.event_name == 'push' && github.ref_name || secrets.private-key != '' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'dependabot/') && github.head_ref || '' }}
   # The `secrets` context is unavailable in a step's `if`.
   HAS_GITHUB_APP: ${{ secrets.private-key != '' }}
 jobs:
   root:
-    if: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository) }}
     runs-on: ubuntu-latest
     steps:
       - if: ${{ env.HAS_GITHUB_APP == 'true' }}
@@ -114,8 +124,10 @@ jobs:
           client-id: ${{ secrets.client-id }}
           private-key: ${{ secrets.private-key }}
           permission-contents: write
+      # Check out a same-repository PR's branch, not the merge commit, to push to it.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event_name == 'pull_request' && env.PUSH_REF || '' }}
           token: ${{ steps.app-token.outputs.token || github.token }} # zizmor: ignore[artipacked] to push
 
       - id: requirements
@@ -137,15 +149,26 @@ jobs:
           cache-dependency-path: "${{ steps.requirements.outputs.package && 'pyproject.toml' || 'requirements*.txt' }}"
 
       # Run pip-compile pre-commit hook, which requires the network and therefore is skipped on pre-commit.ci.
+      # A pull_request event has no commits, so read the PR's commits from git.
+      - if: ${{ steps.requirements.outputs.application && github.event_name == 'pull_request' && env.PUSH_REF }}
+        id: pr-commits
+        shell: bash
+        env:
+          COMMITS: ${{ github.event.pull_request.commits }}
+        run: |
+          git fetch -q --deepen="$COMMITS" origin "$PUSH_REF"
+          if git log -n "$COMMITS" --format='%an%n%B' | grep -qE '^dependabot\[bot\]$|\[skip pip-compile\]'; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
       - if: ${{ steps.requirements.outputs.application }}
         id: changed-files
         uses: tj-actions/changed-files@9426d40962ed5378910ee2e21d5f8c6fcbf2dd96 # v47.0.6
-      - if: ${{ steps.requirements.outputs.application && env.SKIP_PIP_COMPILE != 'true' }}
+      - if: ${{ steps.requirements.outputs.application && env.PUSH_REF && env.SKIP_PIP_COMPILE != 'true' && !steps.pr-commits.outputs.skip }}
         uses: pre-commit/action@2c7b3805fd2a0fd8c1884dcaebf91fc102a13ecd # v3.0.1
         continue-on-error: true
         with:
           extra_args: pip-compile --files ${{ steps.changed-files.outputs.all_changed_files }}
-      - if: ${{ steps.requirements.outputs.application && env.SKIP_PIP_COMPILE != 'true' && github.event_name == 'push' }}
+      - if: ${{ steps.requirements.outputs.application && env.PUSH_REF && env.SKIP_PIP_COMPILE != 'true' && !steps.pr-commits.outputs.skip }}
         shell: bash
         run: |
           git add -- '*requirements*.txt'
@@ -153,7 +176,7 @@ jobs:
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git commit -m "[github-actions] pre-commit autoupdate"
-            git push
+            git push origin "HEAD:$PUSH_REF"
           fi
 
       # Pre-lint commands.
@@ -250,7 +273,7 @@ jobs:
         ports:
           - 8080:8080
   discover:
-    if: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository) && !inputs.skip-linter-requirements }}
+    if: ${{ !inputs.skip-linter-requirements }}
     runs-on: ubuntu-latest
     outputs:
       subprojects: ${{ steps.subprojects.outputs.subprojects }}
