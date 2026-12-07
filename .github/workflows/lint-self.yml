@@ -2,7 +2,7 @@ name: Lint
 on:
   push:
     branches: [main]
-  pull_request: {}
+  pull_request:
 jobs:
   lint:
     uses: open-contracting/.github/.github/workflows/lint.yml@main

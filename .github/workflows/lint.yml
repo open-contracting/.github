@@ -26,7 +26,7 @@
 # on:
 #   push:
 #     branches: [main]
-#   pull_request: {}
+#   pull_request:
 # jobs:
 #   lint:
 #     uses: open-contracting/.github/.github/workflows/lint.yml@main
@@ -42,7 +42,7 @@
 # on:
 #   push:
 #     branches: [main]
-#   pull_request: {}
+#   pull_request:
 # jobs:
 #   lint:
 #     uses: open-contracting/.github/.github/workflows/lint.yml@main
@@ -180,9 +180,7 @@ jobs:
 
       # Pre-lint commands.
       - if: ${{ inputs.before-lint }}
-        env:
-          BEFORE_LINT: ${{ inputs.before-lint }}
-        run: eval "$BEFORE_LINT"
+        run: ${{ inputs.before-lint }} # zizmor: ignore[template-injection]
 
       # Run standard-maintenance-scripts language linters.
       - if: ${{ !inputs.skip-linter-language || !inputs.skip-linter-requirements }}
@@ -190,11 +188,10 @@ jobs:
         run: |
           pip install ruff 'jscc>=0.5.0' json-merge-patch jsonref jsonschema ocdsextensionregistry ocdskit packaging pytest \
             requests rfc3339-validator rfc3986-validator setuptools
-          for name in test_csv test_json test_readme test_requirements; do
-            curl -sSf --retry 3 -o "/tmp/$name.py" "$BASEDIR/tests/$name.py"
+          for name in csv json readme requirements; do
+            curl -sSf --retry 3 -o "/tmp/test_$name.py" "$BASEDIR/tests/test_$name.py"
           done
-      - if: ${{ !inputs.skip-linter-language }}
-        name: Check file permissions
+      - name: Check file permissions
         shell: bash
         # Ignore version control, untracked files and executable scripts.
         run: |

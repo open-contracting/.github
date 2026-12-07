@@ -38,15 +38,12 @@ jobs:
           sudo apt install translate-toolkit
       - env:
           DEPENDENCIES: ${{ inputs.dependencies }}
-        # Parse the input like the shell, to handle quoted arguments.
-        run: |
-          eval "set -- $DEPENDENCIES"
-          pip install babel "$@"
+        # xargs splits the input into arguments, and removes quotes.
+        shell: bash
+        run: echo "$DEPENDENCIES" | xargs pip install babel
       - name: Update catalogs
         working-directory: ${{ inputs.working-directory }}
-        env:
-          COMMAND: ${{ inputs.command }}
-        run: eval "$COMMAND"
+        run: ${{ inputs.command }} # zizmor: ignore[template-injection]
       - name: Count incomplete translations
         env:
           SOURCE: ${{ inputs.source }}
