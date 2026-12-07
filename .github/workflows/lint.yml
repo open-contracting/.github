@@ -105,9 +105,6 @@ env:
   OCDS_SCHEMA_EXCEPTIONS: '${{ inputs.ocds-schema-exceptions }}'
   OCDS_DISALLOW_NULL: ${{ inputs.ocds-disallow-null && '1' || '' }}
   PIP_EXTRA_INDEX_URL: '${{ inputs.pip-extra-index-url }}'
-  # A release newer than uv's exclude-newer cooldown window can only be manually pinned. Don't overwrite it.
-  # Dependabot's security updates ignore the cooldown, and its version updates can use a different cooldown.
-  SKIP_PIP_COMPILE: ${{ contains(join(github.event.commits.*.message), '[skip pip-compile]') || contains(github.event.commits.*.author.username, 'dependabot[bot]') }}
   # The branch to which to push pip-compile changes: the pushed branch, or a same-repository PR's branch.
   # A push with GITHUB_TOKEN starts no workflow, so a PR's branch requires the GitHub App, to run checks on the commit.
   PUSH_REF: ${{ github.event_name == 'push' && github.ref_name || secrets.private-key != '' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'dependabot/') && github.head_ref || '' }}
@@ -127,8 +124,8 @@ jobs:
       # Check out a same-repository PR's branch, not the merge commit, to push to it.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: ${{ github.event_name == 'pull_request' && env.PUSH_REF || '' }}
-          token: ${{ steps.app-token.outputs.token || github.token }} # zizmor: ignore[artipacked] to push
 
       - id: requirements
         shell: bash
@@ -149,34 +146,36 @@ jobs:
           cache-dependency-path: "${{ steps.requirements.outputs.package && 'pyproject.toml' || 'requirements*.txt' }}"
 
       # Run pip-compile pre-commit hook, which requires the network and therefore is skipped on pre-commit.ci.
-      # A pull_request event has no commits, so read the PR's commits from git.
-      - if: ${{ steps.requirements.outputs.application && github.event_name == 'pull_request' && env.PUSH_REF }}
-        id: pr-commits
+      # A release newer than uv's exclude-newer cooldown window can only be manually pinned. Don't overwrite it.
+      # Dependabot's security updates ignore the cooldown, and its version updates can use a different cooldown.
+      - if: ${{ steps.requirements.outputs.application }}
+        id: changes
         shell: bash
         env:
-          COMMITS: ${{ github.event.pull_request.commits }}
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          git fetch -q --deepen="$COMMITS" origin "$PUSH_REF"
-          if git log -n "$COMMITS" --format='%an%n%B' | grep -qE '^dependabot\[bot\]$|\[skip pip-compile\]'; then
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-          fi
-      - if: ${{ steps.requirements.outputs.application }}
-        id: changed-files
-        uses: tj-actions/changed-files@9426d40962ed5378910ee2e21d5f8c6fcbf2dd96 # v47.0.6
-      - if: ${{ steps.requirements.outputs.application && env.PUSH_REF && env.SKIP_PIP_COMPILE != 'true' && !steps.pr-commits.outputs.skip }}
+          gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$HEAD" --jq '
+            "files=\([.files[].filename] | join(" "))",
+            "skip=\(any(.commits[]; .commit.author.name == "dependabot[bot]" or (.commit.message | contains("[skip pip-compile]"))))"
+          ' >> "$GITHUB_OUTPUT"
+      - if: ${{ steps.requirements.outputs.application && env.PUSH_REF && steps.changes.outputs.skip != 'true' }}
         uses: pre-commit/action@2c7b3805fd2a0fd8c1884dcaebf91fc102a13ecd # v3.0.1
         continue-on-error: true
         with:
-          extra_args: pip-compile --files ${{ steps.changed-files.outputs.all_changed_files }}
-      - if: ${{ steps.requirements.outputs.application && env.PUSH_REF && env.SKIP_PIP_COMPILE != 'true' && !steps.pr-commits.outputs.skip }}
+          extra_args: pip-compile --files ${{ steps.changes.outputs.files }}
+      - if: ${{ steps.requirements.outputs.application && env.PUSH_REF && steps.changes.outputs.skip != 'true' }}
         shell: bash
+        env:
+          TOKEN: ${{ steps.app-token.outputs.token || github.token }}
         run: |
           git add -- '*requirements*.txt'
           if ! git diff --cached --quiet; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git commit -m "[github-actions] pre-commit autoupdate"
-            git push origin "HEAD:$PUSH_REF"
+            git push "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" "HEAD:$PUSH_REF"
           fi
 
       # Pre-lint commands.
