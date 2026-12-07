@@ -64,6 +64,9 @@ on:
       ocds-noindent:
         description: Sets the OCDS_NOINDENT environment variable for standard-maintenance-scripts' JSON linter.
         type: string
+      ocds-no-json:
+        description: Sets the OCDS_NO_JSON environment variable for standard-maintenance-scripts' JSON linter.
+        type: string
       ocds-no-csv:
         description: Sets the OCDS_NO_CSV environment variable for standard-maintenance-scripts' CSV linter.
         type: string
@@ -79,8 +82,8 @@ on:
       local-basedir:
         description: Sets the BASEDIR environment variable for standard-maintenance-scripts' language linters.
         type: boolean
-      skip-linter-language:
-        description: Skip standard-maintenance-scripts' language linters.
+      skip-linter-python:
+        description: Skip standard-maintenance-scripts' Python linter.
         type: boolean
       skip-linter-requirements:
         description: Skip standard-maintenance-scripts' requirements linter.
@@ -100,6 +103,7 @@ on:
 env:
   BASEDIR: ${{ inputs.local-basedir && format('file://{0}', github.workspace) || 'https://raw.githubusercontent.com/open-contracting/standard-maintenance-scripts/main' }}
   OCDS_NOINDENT: '${{ inputs.ocds-noindent }}'
+  OCDS_NO_JSON: '${{ inputs.ocds-no-json }}'
   OCDS_NO_CSV: '${{ inputs.ocds-no-csv }}'
   OCDS_EXTENSION_PATHS: '${{ inputs.ocds-extension-paths }}'
   OCDS_SCHEMA_EXCEPTIONS: '${{ inputs.ocds-schema-exceptions }}'
@@ -183,8 +187,7 @@ jobs:
         run: ${{ inputs.before-lint }} # zizmor: ignore[template-injection]
 
       # Run standard-maintenance-scripts language linters.
-      - if: ${{ !inputs.skip-linter-language || !inputs.skip-linter-requirements }}
-        shell: bash
+      - shell: bash
         run: |
           pip install ruff 'jscc>=0.5.0' json-merge-patch jsonref jsonschema ocdsextensionregistry ocdskit packaging pytest \
             requests rfc3339-validator rfc3986-validator setuptools
@@ -201,12 +204,11 @@ jobs:
               -o -type d \! -perm 755 \! -path '*/deploy/cache/*' | grep .; then
             exit 1
           fi
-      - if: ${{ !inputs.skip-linter-language }}
+      - if: ${{ !inputs.skip-linter-python }}
         name: Ruff
         shell: bash
         run: curl -sSf --retry 3 "$BASEDIR/tests/script.sh" | bash -
-      - if: ${{ !inputs.skip-linter-language }}
-        name: Test CSV, JSON and README files
+      - name: Test CSV, JSON and README files
         run: pytest -rs /tmp/test_csv.py /tmp/test_json.py /tmp/test_readme.py
 
       # Run standard-maintenance-scripts requirements linter.
