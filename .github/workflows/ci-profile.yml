@@ -30,7 +30,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      # A fork's or Dependabot's pull request can't read the secrets that deploying needs.
+      # A pull request by a fork or Dependabot can't read the secrets needed to deploy.
       DEPLOY: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && github.actor != 'dependabot[bot]' && github.repository != 'open-contracting/standard_profile_template' }}
     steps:
       - name: Disable AppArmor  # https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md
@@ -56,7 +56,6 @@ jobs:
           find . \( -name output.json -o -name output.txt \) -exec rm -r "{}" \;
       - env:
           PYTEST_OPTIONS: ${{ inputs.pytest-options }}
-        # xargs splits the input into arguments, and removes quotes.
         shell: bash
         run: echo "$PYTEST_OPTIONS" | xargs pytest -W error
       # Deploy the built documentation to the staging directory.

@@ -11,9 +11,7 @@
 #
 # - package, then the check-manifest command is run.
 # - application, then the pip-compile pre-commit hook is run, and any changed files are auto-committed.
-#   On pull_request, the changes are pushed to the PR's branch, if the caller passes the GitHub App's secrets and
-#   the PR isn't from a fork or Dependabot.
-#   A push or PR whose commit messages contain "[skip pip-compile]", or that contains a commit by Dependabot, is unchanged.
+#   An event whose commit messages contain "[skip pip-compile]", or that contains a commit by Dependabot, is unchanged.
 #
 # In all cases, the standard-maintenance-scripts language linters are run, and zizmor audits any GitHub Actions workflows.
 #
@@ -64,11 +62,11 @@ on:
       ocds-noindent:
         description: Sets the OCDS_NOINDENT environment variable for standard-maintenance-scripts' JSON linter.
         type: string
-      ocds-no-json:
-        description: Sets the OCDS_NO_JSON environment variable for standard-maintenance-scripts' JSON linter.
-        type: string
       ocds-no-csv:
         description: Sets the OCDS_NO_CSV environment variable for standard-maintenance-scripts' CSV linter.
+        type: string
+      ocds-no-json:
+        description: Sets the OCDS_NO_JSON environment variable for standard-maintenance-scripts' JSON linter.
         type: string
       ocds-extension-paths:
         description: Sets the OCDS_EXTENSION_PATHS environment variable (comma-separated) for standard-maintenance-scripts' JSON linter.
@@ -103,17 +101,18 @@ on:
 env:
   BASEDIR: ${{ inputs.local-basedir && format('file://{0}', github.workspace) || 'https://raw.githubusercontent.com/open-contracting/standard-maintenance-scripts/main' }}
   OCDS_NOINDENT: '${{ inputs.ocds-noindent }}'
-  OCDS_NO_JSON: '${{ inputs.ocds-no-json }}'
   OCDS_NO_CSV: '${{ inputs.ocds-no-csv }}'
+  OCDS_NO_JSON: '${{ inputs.ocds-no-json }}'
   OCDS_EXTENSION_PATHS: '${{ inputs.ocds-extension-paths }}'
   OCDS_SCHEMA_EXCEPTIONS: '${{ inputs.ocds-schema-exceptions }}'
   OCDS_DISALLOW_NULL: ${{ inputs.ocds-disallow-null && '1' || '' }}
   PIP_EXTRA_INDEX_URL: '${{ inputs.pip-extra-index-url }}'
-  # The branch to which to push pip-compile changes: the pushed branch, or a same-repository PR's branch.
-  # A push with GITHUB_TOKEN starts no workflow, so a PR's branch requires the GitHub App, to run checks on the commit.
-  PUSH_REF: ${{ github.event_name == 'push' && github.ref_name || secrets.private-key != '' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'dependabot/') && github.head_ref || '' }}
   # The `secrets` context is unavailable in a step's `if`.
   HAS_GITHUB_APP: ${{ secrets.private-key != '' }}
+  # The branch to push pip-compile changes to. On push, the pushed branch. On pull_request, the PR's branch, unless the
+  # PR is from a fork or Dependabot, or the caller passes no GitHub App secrets: GitHub runs no workflows for a commit
+  # pushed with GITHUB_TOKEN, so the commit would have no checks.
+  PUSH_REF: ${{ github.event_name == 'push' && github.ref_name || github.event.pull_request.head.repo.full_name == github.repository && secrets.private-key != '' && !startsWith(github.head_ref, 'dependabot/') && github.head_ref || '' }}
 jobs:
   root:
     runs-on: ubuntu-latest
@@ -187,27 +186,27 @@ jobs:
         run: ${{ inputs.before-lint }} # zizmor: ignore[template-injection]
 
       # Run standard-maintenance-scripts language linters.
-      - shell: bash
+      - name: Install lint dependencies
+        shell: bash
         run: |
-          pip install ruff 'jscc>=0.5.0' json-merge-patch jsonref jsonschema ocdsextensionregistry ocdskit packaging pytest \
-            requests rfc3339-validator rfc3986-validator setuptools
+          pip install 'jscc>=0.5.0' json-merge-patch jsonref jsonschema ocdsextensionregistry ocdskit pytest requests \
+            rfc3339-validator rfc3986-validator
           for name in csv json readme requirements; do
             curl -sSf --retry 3 -o "/tmp/test_$name.py" "$BASEDIR/tests/test_$name.py"
           done
       - name: Check file permissions
         shell: bash
-        # Ignore version control, untracked files and executable scripts.
+        # Only scripts can be executable.
         run: |
-          if find . -type f \! -perm 644 \! -path '*/.git/*' \! -path '*/.ruff_cache/*' \! -path '*/.tox/*' \
-              \! -path '*/__pycache__/*' \! -path '*/cache/*' \! -path '*/node_modules/*' \! -path '*/venv/*' \
-              \! -path '*/script/*' \! -name '*.sh' \! -name '*-cli' \! -name 'manage.py' \! -name 'run.py' \
-              -o -type d \! -perm 755 \! -path '*/deploy/cache/*' | grep .; then
+          if git ls-files -s | grep '^100755' | cut -f2 | grep -vE '(^|/)script/|\.sh$|-cli$|(^|/)(manage|run)\.py$'; then
             exit 1
           fi
       - if: ${{ !inputs.skip-linter-python }}
-        name: Ruff
+        name: Lint Python files
         shell: bash
-        run: curl -sSf --retry 3 "$BASEDIR/tests/script.sh" | bash -
+        run: |
+          pip install ruff
+          curl -sSf --retry 3 "$BASEDIR/tests/script.sh" | bash -
       - name: Test CSV, JSON and README files
         run: pytest -rs /tmp/test_csv.py /tmp/test_json.py /tmp/test_readme.py
 
@@ -221,11 +220,14 @@ jobs:
       - if: ${{ !inputs.skip-linter-requirements && steps.requirements.outputs.application && !steps.requirements.outputs.requirements_dev }}
         run: pip install -r requirements.txt
       - if: ${{ !inputs.skip-linter-requirements && (steps.requirements.outputs.package || steps.requirements.outputs.application) }}
+        name: Lint requirements files
         env:
           STANDARD_MAINTENANCE_SCRIPTS_EXTRAS: ${{ inputs.standard-maintenance-scripts-extras }}
           STANDARD_MAINTENANCE_SCRIPTS_IGNORE: ${{ inputs.standard-maintenance-scripts-ignore }}
           STANDARD_MAINTENANCE_SCRIPTS_FILES: ${{ inputs.standard-maintenance-scripts-files }}
-        run: pytest /tmp/test_requirements.py
+        run: |
+          pip install packaging setuptools
+          pytest /tmp/test_requirements.py
 
       # Run check-manifest.
       - if: ${{ steps.requirements.outputs.package }}
@@ -234,8 +236,8 @@ jobs:
         run: check-manifest
 
       # Audit GitHub Actions workflows.
-      - if: ${{ hashFiles('.github/workflows/*.yml', '.github/workflows/*.yaml') }}
-        name: zizmor
+      - if: ${{ hashFiles('.github/workflows/*.yml') }}
+        name: Lint GitHub Actions workflow files
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -317,8 +319,7 @@ jobs:
           cache-dependency-path: ${{ matrix.directory }}/${{ matrix.package && 'pyproject.toml' || 'requirements*.txt' }}
       - shell: bash
         run: |
-          pip install ruff 'jscc>=0.5.0' json-merge-patch jsonref jsonschema ocdsextensionregistry ocdskit packaging pytest \
-            requests rfc3339-validator rfc3986-validator setuptools
+          pip install packaging pytest setuptools
           curl -sSf --retry 3 -o /tmp/test_requirements.py "$BASEDIR/tests/test_requirements.py"
       - if: ${{ matrix.package }}
         run: pip install .[test]

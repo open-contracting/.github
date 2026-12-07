@@ -27,41 +27,39 @@ jobs:
           LOCKFILE_PATH: ${{ inputs.lockfile_path }}
         shell: bash
         run: |
-          lockfile="$LOCKFILE_PATH"
           directory=.
 
-          if [ -z "$lockfile" ]; then
+          if [ -z "$LOCKFILE_PATH" ]; then
             if [ -f pnpm-lock.yaml ]; then
-              lockfile=pnpm-lock.yaml
+              LOCKFILE_PATH=pnpm-lock.yaml
             elif [ -f package-lock.json ]; then
-              lockfile=package-lock.json
+              LOCKFILE_PATH=package-lock.json
             fi
           fi
 
-          if [ -n "$lockfile" ]; then
-            directory="$(dirname "$lockfile")"
+          if [ -n "$LOCKFILE_PATH" ]; then
+            directory="$(dirname "$LOCKFILE_PATH")"
           fi
 
-          case "$(basename "$lockfile")" in
+          case "$(basename "$LOCKFILE_PATH")" in
             pnpm-lock.yaml) package_manager=pnpm ;;
             *) package_manager=npm ;;
           esac
 
-          echo "lockfile=$lockfile" >> "$GITHUB_OUTPUT"
+          echo "lockfile_path=$LOCKFILE_PATH" >> "$GITHUB_OUTPUT"
           echo "directory=$directory" >> "$GITHUB_OUTPUT"
           echo "package_manager=$package_manager" >> "$GITHUB_OUTPUT"
           if [ -f "$directory/knip.jsonc" ]; then
             echo "knip=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - if: ${{ steps.setup.outputs.package_manager == 'npm' && steps.setup.outputs.lockfile != '' }}
+      - if: ${{ steps.setup.outputs.package_manager == 'npm' && steps.setup.outputs.lockfile_path != '' }}
         env:
-          LOCKFILE: ${{ steps.setup.outputs.lockfile }}
+          LOCKFILE_PATH: ${{ steps.setup.outputs.lockfile_path }}
           PACKAGE_MANAGER: ${{ steps.setup.outputs.package_manager }}
           LOCKFILE_LINT_ARGS: ${{ inputs.lockfile_lint_args }}
-        # xargs splits the input into arguments, and removes quotes.
         shell: bash
-        run: echo "$LOCKFILE_LINT_ARGS" | xargs npx lockfile-lint --path "$LOCKFILE" --type "$PACKAGE_MANAGER"
+        run: echo "$LOCKFILE_LINT_ARGS" | xargs npx lockfile-lint --path "$LOCKFILE_PATH" --type "$PACKAGE_MANAGER"
 
       - if: ${{ steps.setup.outputs.knip == 'true' && steps.setup.outputs.package_manager == 'pnpm' }}
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -72,7 +70,7 @@ jobs:
         with:
           node-version: 22
           cache: ${{ steps.setup.outputs.package_manager }}
-          cache-dependency-path: ${{ steps.setup.outputs.lockfile }}
+          cache-dependency-path: ${{ steps.setup.outputs.lockfile_path }}
 
       - if: ${{ steps.setup.outputs.knip == 'true' && steps.setup.outputs.package_manager == 'pnpm' }}
         working-directory: ${{ steps.setup.outputs.directory }}

@@ -38,7 +38,6 @@ jobs:
           sudo apt install translate-toolkit
       - env:
           DEPENDENCIES: ${{ inputs.dependencies }}
-        # xargs splits the input into arguments, and removes quotes.
         shell: bash
         run: echo "$DEPENDENCIES" | xargs pip install babel
       - name: Update catalogs
