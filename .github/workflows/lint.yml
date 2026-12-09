@@ -287,7 +287,7 @@ jobs:
           shopt -s nullglob
           subprojects=$(
             printf '%s\n' */MANIFEST.in */requirements.in */requirements_dev.txt |
-            jq -R -n -c '[inputs | select(length > 0) | split("/")] | group_by(.[0]) | map({
+            jq -R -n -c '[inputs | select(length > 0) | split("/") | select(.[0] != "docs")] | group_by(.[0]) | map({
               directory: .[0][0],
               package: any(.[]; .[1] == "MANIFEST.in"),
               application: any(.[]; .[1] == "requirements.in" or .[1] == "requirements_dev.txt"),
