@@ -252,6 +252,8 @@ jobs:
                   # Actions whose refs name a toolchain or tool, not a version.
                   dtolnay/rust-toolchain: any
                   taiki-e/install-action: any
+                  # Test services track the default branch, to avoid maintenance.
+                  elastic/elastic-github-actions/*: any
                   "*": hash-pin
             # Test services use :latest, to avoid maintenance.
             unpinned-images:
