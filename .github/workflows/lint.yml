@@ -166,13 +166,17 @@ jobs:
             "skip=\(any(.commits[]; .commit.author.name == "dependabot[bot]" or (.commit.message | contains("[skip pip-compile]"))))"
           ' >> "$GITHUB_OUTPUT"
       - if: ${{ steps.requirements.outputs.application && env.PUSH_REF && steps.changes.outputs.skip != 'true' }}
-        continue-on-error: true
         shell: bash
         env:
           FILES: ${{ steps.changes.outputs.files }}
+        # pre-commit exits non-zero if the hook changes files. Fail only if it changes none.
         run: |
           pip install pre-commit
-          pre-commit run --show-diff-on-failure --color=always pip-compile --files $FILES
+          if ! pre-commit run --show-diff-on-failure --color=always pip-compile --files $FILES; then
+            if git diff --quiet -- '*requirements*.txt'; then
+              exit 1
+            fi
+          fi
       - if: ${{ steps.requirements.outputs.application && env.PUSH_REF && steps.changes.outputs.skip != 'true' }}
         shell: bash
         env:
