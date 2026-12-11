@@ -144,7 +144,9 @@ jobs:
       - if: ${{ steps.requirements.outputs.package || steps.requirements.outputs.application }}
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version-file: ${{ steps.requirements.outputs.package && 'pyproject.toml' || '.python-version' }}
+          # A repository without a .python-version uses the latest Python.
+          python-version: ${{ !steps.requirements.outputs.package && !hashFiles('.python-version') && '3.x' || '' }}
+          python-version-file: ${{ steps.requirements.outputs.package && 'pyproject.toml' || hashFiles('.python-version') && '.python-version' || '' }}
           cache: pip
           cache-dependency-path: "${{ steps.requirements.outputs.package && 'pyproject.toml' || 'requirements*.txt' }}"
 
@@ -315,8 +317,9 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          # An application can use the repository's .python-version.
-          python-version-file: ${{ matrix.package && format('{0}/pyproject.toml', matrix.directory) || hashFiles(format('{0}/.python-version', matrix.directory)) && format('{0}/.python-version', matrix.directory) || '.python-version' }}
+          # An application can use the repository's .python-version, else the latest Python.
+          python-version: ${{ !matrix.package && !hashFiles(format('{0}/.python-version', matrix.directory)) && !hashFiles('.python-version') && '3.x' || '' }}
+          python-version-file: ${{ matrix.package && format('{0}/pyproject.toml', matrix.directory) || hashFiles(format('{0}/.python-version', matrix.directory)) && format('{0}/.python-version', matrix.directory) || hashFiles('.python-version') && '.python-version' || '' }}
           cache: pip
           cache-dependency-path: ${{ matrix.directory }}/${{ matrix.package && 'pyproject.toml' || 'requirements*.txt' }}
       - shell: bash
